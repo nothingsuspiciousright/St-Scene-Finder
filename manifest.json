@@ -1,0 +1,11 @@
+{
+  "display_name": "Sola Scene Finder",
+  "loading_order": 125,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "nothingsuspiciousright",
+  "version": "0.1.0",
+  "homePage": "https://github.com/nothingsuspiciousright/St-Scene-Finder"
+}

@@ -1,0 +1,3 @@
+import assert from 'node:assert/strict';import {terms,match,clean,rows,snippets} from './search-core.js';
+const q=terms('Вайолет розы');
+assert(match('Розы принесла Вайолет',q));assert(!match('Вайолет одна',q));assert(!match('розы одни',q));assert(match('Вайолет⠀и⠀розы',q));assert(match('Вайолет с розами',q));assert(!match('Вайолет с розами',q,false));assert(match('белые⠀розы',terms('"белые розы"')));assert(!match('белые и розы',terms('"белые розы"')));assert(match('ёлка',terms('елка')));assert.equal(clean('<ru>Роза</ru><en>Rose</en>','story'),'Роза');assert.equal(rows([{chat_metadata:{}},{mes:'x'}],false)[0].id,0);assert.equal(snippets('Вайолет '+'x'.repeat(400)+' розы',q).length,2);console.log('Search core passed');
