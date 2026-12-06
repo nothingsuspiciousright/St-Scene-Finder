@@ -7,7 +7,25 @@ import { clean, terms, match, normalize } from './search-core.js';
 const ctx=()=>getContext(), NS='solaSceneFinder';
 let worker, input, popup, list, controls, output, status, scope, role, section, morph, persistent, next, settingsBox;
 let seq=0,timer,loaded=0,stored=0,composing=false,opening=false,force=false,searchContext='',lastQuery='';
-const cfg=()=>{const s=ctx().extensionSettings;return s[NS]??=( {enabled:true,persist:false} )};
+const cfg=()=>{const s=ctx().extensionSettings;return s[NS]??=({enabled:true,persist:false})};
+const dirtyMemory=new Map();
+function journalKey(){return 'sola-scene-finder-dirty:'+account()}
+function readDirty(){
+    let saved={};try{saved=JSON.parse(localStorage.getItem(journalKey())||'{}')||{}}catch{}
+    return {...saved,...Object.fromEntries(dirtyMemory.get(account())||[])};
+}
+function markDirty(){
+    const c=current();if(!c)return;
+    const a=account(),k=JSON.stringify(a)+'|'+JSON.stringify([c.group,c.ownerId,c.file]),time=Date.now()+2000;
+    if(!dirtyMemory.has(a))dirtyMemory.set(a,new Map());
+    dirtyMemory.get(a).set(k,time);
+    if(cfg().persist){try{const saved=readDirty();localStorage.setItem(journalKey(),JSON.stringify(saved))}catch{}}
+}
+function ensureWorker(){
+    if(worker)return true;
+    try{worker=new Worker(new URL('./search-worker.js',import.meta.url),{type:'module'});worker.onmessage=onMessage;worker.onerror=e=>{status.textContent='Search worker failed: '+e.message;worker.terminate();worker=null};return true}
+    catch(e){status.textContent='Search worker unavailable: '+e.message;return false}
+}
 const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
 function button(label,fn,parent){const b=make('button','menu_button sf-button',label);b.type='button';b.addEventListener('click',fn);parent.append(b);return b}
 function select(values,parent,label){const s=make('select','text_pole sf-select');s.setAttribute('aria-label',label);for(const [value,name] of values)s.append(new Option(name,value));s.addEventListener('change',()=>queue());parent.append(s);return s}
@@ -39,21 +57,22 @@ function queue(immediate=false){
 }
 function run(id){
     if(id!==seq||!cfg().enabled)return;
-    if(!worker){try{worker=new Worker(new URL('./search-worker.js',import.meta.url),{type:'module'});worker.onmessage=onMessage;worker.onerror=e=>{status.textContent='Search worker failed: '+e.message;worker.terminate();worker=null}}catch(e){status.textContent='Search worker unavailable: '+e.message;return}}
+    if(!ensureWorker())return;
     const c=ctx(),cur=current();searchContext=JSON.stringify(cur);lastQuery=input.value;
     const live=c.chat.map((m,id)=>({id,role:m.is_user?'user':m.is_system?'system':'assistant',name:String(m.name??''),date:String(m.send_date??''),text:String(m.mes??'')}));
-    worker.postMessage({type:'search',id,query:lastQuery,scope:scope.value,owners:owners(),current:cur,live,headers:c.getRequestHeaders(),role:role.value,section:section.value,morph:morph.checked,persist:cfg().persist,account:account(),force});force=false;
+    worker.postMessage({type:'search',id,query:lastQuery,scope:scope.value,owners:owners(),current:cur,live,headers:c.getRequestHeaders(),role:role.value,section:section.value,morph:morph.checked,persist:cfg().persist,account:account(),dirty:readDirty(),force});force=false;
 }
 function onMessage({data:m}){
     if(m.id!==seq)return;
-    if(m.type==='progress'){status.textContent=m.text;return}
+    if(m.type==='progress'){status.textContent=m.text;if(m.items?.length)append(m.items);return}
     if(m.type==='error'){status.textContent=m.text;return}
     if(m.type==='cleared'){status.textContent='Local index cleared.';return}
     if(m.type==='done'){
-        stored=m.stored??m.items.length;loaded=0;output.replaceChildren();
-        status.textContent=m.total+' matching messages · '+m.scanned+' chats'+(m.failed?' · '+m.failed+' read errors':'')+(m.total>stored?' · first '+stored+' shown':'');
+        stored=m.stored??loaded;
+        status.textContent=m.total+' matches · '+m.scanned+' chats · '+(m.reused||0)+' cached · '+(m.indexed||0)+' indexed'+(m.failed?' · '+m.failed+' read errors':'')+(m.total>stored?' · first '+stored+' shown':'')+(m.storageError?' · Storage warning: '+m.storageError:'');
+        next.hidden=loaded>=stored;next.disabled=false;
     }
-    if(m.type==='done'||m.type==='page'){append(m.items);next.hidden=loaded>=stored;next.disabled=false}
+    if(m.type==='page'){append(m.items||[]);next.hidden=loaded>=stored;next.disabled=false}
 }
 function highlighted(parent,text){
     // Safe text-only output. Highlight literal query fragments without HTML injection.
@@ -132,8 +151,8 @@ function mount(){
     button('Refresh',()=>{force=true;queue(true)},small);
     button('Settings',()=>{settingsBox.hidden=!settingsBox.hidden},small);
     settingsBox=make('div','sf-bar');settingsBox.hidden=true;controls.append(settingsBox);
-    const cacheLabel=make('label','sf-label');persistent=make('input');persistent.type='checkbox';persistent.checked=cfg().persist;persistent.addEventListener('change',()=>{cfg().persist=persistent.checked;ctx().saveSettingsDebounced()});cacheLabel.append(persistent,document.createTextNode(' Store index on device'));settingsBox.append(cacheLabel);
-    button('Clear cache',()=>{stop();worker?.postMessage({type:'clear',id:seq,account:account()});output.replaceChildren();status.textContent='Cache clear requested.'},settingsBox);
+    const cacheLabel=make('label','sf-label');persistent=make('input');persistent.type='checkbox';persistent.checked=cfg().persist;persistent.addEventListener('change',()=>{cfg().persist=persistent.checked;ctx().saveSettingsDebounced();if(persistent.checked){try{localStorage.setItem(journalKey(),JSON.stringify(readDirty()))}catch{}}else{stop();if(ensureWorker())worker.postMessage({type:'clear',id:seq,account:account()})}queue()});cacheLabel.append(persistent,document.createTextNode(' Store index on device'));settingsBox.append(cacheLabel);
+    button('Clear cache',()=>{stop();output.replaceChildren();loaded=stored=0;if(!ensureWorker())return;worker.postMessage({type:'clear',id:seq,account:account()});status.textContent='Clearing local index…'},settingsBox);
     button('Native search',()=>{cfg().enabled=false;ctx().saveSettingsDebounced();reset();controls.hidden=true;enableButton.hidden=false;input.dispatchEvent(new Event('input',{bubbles:true}))},settingsBox);
     const enableButton=button('✧ Enable Scene Finder',()=>{cfg().enabled=true;ctx().saveSettingsDebounced();controls.hidden=false;enableButton.hidden=true;queue()},popup);
     enableButton.hidden=cfg().enabled;
@@ -156,5 +175,11 @@ function mount(){
     const shadow=document.querySelector('#shadow_select_chat_popup');
     if(shadow)new MutationObserver(()=>{if(getComputedStyle(shadow).display==='none'&&!opening)reset();else if(!input.value.trim()&&!opening)reset()}).observe(shadow,{attributes:true,attributeFilter:['style','class']});
     const c=ctx();c.eventSource.on(c.eventTypes.CHAT_CHANGED,()=>{if(!opening&&popup.classList.contains('sf-active'))queue()});
+    for(const event of ['MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_EDITED','MESSAGE_DELETED','MESSAGE_SWIPED','MESSAGE_UPDATED','MESSAGE_SWIPE_DELETED','GENERATION_ENDED']){
+        if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],markDirty);
+    }
+    for(const event of ['CHAT_CREATED','CHAT_DELETED','CHAT_RENAMED','GROUP_CHAT_CREATED','GROUP_CHAT_DELETED','CHARACTER_DELETED','CHARACTER_RENAMED','GROUP_UPDATED']){
+        if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],()=>worker?.postMessage({type:'invalidateCatalog',account:account()}));
+    }
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();

@@ -2,6 +2,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node search-core.test.js && node --check index.js && node --check search-worker.js"
+    "test": "node search-core.test.js && node search-index.test.js && node --check index.js && node --check search-worker.js"
   }
 }

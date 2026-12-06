@@ -1,0 +1,6 @@
+import assert from 'node:assert/strict';import {addWords,possible,valid,put} from './search-index.js';import {terms,normalize,stem,clean,match} from './search-core.js';
+const text='Вайолет⠀с розами и ёлкой';const bits=new Uint8Array(4096);addWords(bits,text,normalize,stem);
+assert(possible(bits,terms('Вайолет розы'),true,stem));assert(!possible(bits,terms('Вайолет розы'),false,stem));assert(!possible(bits,terms('космодром'),true,stem));assert(possible(bits,terms('"роз"'),false,stem));assert(possible(bits,terms('розы!'),false,stem));assert(valid({version:2,time:10},9));assert(!valid({version:2,time:10},11));assert(!valid({version:1,time:10},0));
+for(let i=0;i<1000;i++)put(bits,'w:word'+i);for(let i=0;i<1000;i++)assert(possible(bits,terms('word'+i),false,stem));
+for(const raw of ['<ru>Вайолет⠀с розами</ru><en>violet roses</en>','<ru>ёлка</ru><en>tree</en>','plain text']){const b=new Uint8Array(4096);for(const s of ['all','story','recap'])addWords(b,clean(raw,s),normalize,stem);for(const s of ['all','story','recap'])for(const q of ['Вайолет розы','ёлка','violet roses','plain','"rose"'])if(match(clean(raw,s),terms(q),true))assert(possible(b,terms(q),true,stem))}
+console.log('Persistent index filter tests passed');
