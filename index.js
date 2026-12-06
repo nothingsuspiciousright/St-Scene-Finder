@@ -120,6 +120,7 @@ async function jump(r,b){
         if(!msg||!match(clean(msg.mes,section.value),terms(lastQuery),morph.checked)){
             force=true;throw Error('Message changed since indexing. Refresh search.');
         }
+        stop();
         document.querySelector('#select_chat_cross')?.click();
         const selector='#chat .mes[mesid="'+r.id+'"]';
         let node=document.querySelector(selector);
@@ -151,7 +152,7 @@ function mount(){
     button('Refresh',()=>{force=true;queue(true)},small);
     button('Settings',()=>{settingsBox.hidden=!settingsBox.hidden},small);
     settingsBox=make('div','sf-bar');settingsBox.hidden=true;controls.append(settingsBox);
-    const cacheLabel=make('label','sf-label');persistent=make('input');persistent.type='checkbox';persistent.checked=cfg().persist;persistent.addEventListener('change',()=>{cfg().persist=persistent.checked;ctx().saveSettingsDebounced();if(persistent.checked){try{localStorage.setItem(journalKey(),JSON.stringify(readDirty()))}catch{}}else{stop();if(ensureWorker())worker.postMessage({type:'clear',id:seq,account:account()})}queue()});cacheLabel.append(persistent,document.createTextNode(' Store index on device'));settingsBox.append(cacheLabel);
+    const cacheLabel=make('label','sf-label');persistent=make('input');persistent.type='checkbox';persistent.checked=cfg().persist;persistent.addEventListener('change',()=>{cfg().persist=persistent.checked;ctx().saveSettingsDebounced();if(persistent.checked){force=true;try{localStorage.setItem(journalKey(),JSON.stringify(readDirty()))}catch{}}else{stop();if(ensureWorker())worker.postMessage({type:'clear',id:seq,account:account()})}queue()});cacheLabel.append(persistent,document.createTextNode(' Store index on device'));settingsBox.append(cacheLabel);
     button('Clear cache',()=>{stop();output.replaceChildren();loaded=stored=0;if(!ensureWorker())return;worker.postMessage({type:'clear',id:seq,account:account()});status.textContent='Clearing local index…'},settingsBox);
     button('Native search',()=>{cfg().enabled=false;ctx().saveSettingsDebounced();reset();controls.hidden=true;enableButton.hidden=false;input.dispatchEvent(new Event('input',{bubbles:true}))},settingsBox);
     const enableButton=button('✧ Enable Scene Finder',()=>{cfg().enabled=true;ctx().saveSettingsDebounced();controls.hidden=false;enableButton.hidden=true;queue()},popup);

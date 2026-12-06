@@ -32,9 +32,9 @@ async function readData(key,persist){
     if(item){memory.delete(key);memory.set(key,item);while(memory.size>MAX_CACHE)memory.delete(memory.keys().next().value)}
     return item;
 }
-async function build(key,data,persist,signal){
-    // Timestamp before building: a concurrent edit must invalidate this snapshot.
-    const time=Date.now(),bits=new Uint8Array(4096);
+async function build(key,data,persist,signal,time){
+    // Timestamp before fetching: a concurrent edit must invalidate this snapshot.
+    const bits=new Uint8Array(4096);
     for(let i=0;i<data.length;i++){
         if(i%64===0){await pause();check(signal)}
         const text=data[i].text;
@@ -82,7 +82,7 @@ async function catalogFor(m,signal){
     return {catalog:[...new Map(catalog.map(c=>[keyFor(m.account,c),c])).values()],failed};
 }
 async function search(m,signal){
-    await clearing;check(signal);storageError='';
+    await clearing.catch(()=>{});check(signal);storageError='';
     const query=terms(m.query),current=m.current,persist=!!m.account&&m.persist;
     let total=0,failed=0,scanned=0,reused=0,indexed=0,skipped=0,delivered=0;
     results=[];resultId=m.id;
@@ -107,9 +107,10 @@ async function search(m,signal){
                     if(cached&&cached.time===summary.time){data=cached.data;reused++}
                 }
                 if(!data){
+                    const snapshotTime=Date.now();
                     const raw=await post(c.group?'/api/chats/group/get':'/api/chats/get',c.group?{id:c.file}:{ch_name:c.name,file_name:c.file,avatar_url:c.avatar},m.headers,signal);
                     check(signal);data=rows(raw,c.group);
-                    await build(k,data,persist,signal);indexed++;
+                    await build(k,data,persist,signal,snapshotTime);indexed++;
                 }
             }
             check(signal);
