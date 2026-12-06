@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';import {record,ordered,phraseRank} from './search-groups.js';
+const owner={group:false,ownerId:'a',file:'original'},row={id:118,role:'assistant',text:'same full text',name:'A',date:'x'};
+const groups=new Map();
+for(let n=0;n<11;n++)record(groups,{...owner,file:'branch'+n},row,['same'],0);
+assert.equal(groups.size,1);assert.equal(ordered(groups)[0].locations.length,11);
+record(groups,owner,{...row,text:'different full text'},['same'],0);
+record(groups,{...owner,ownerId:'b'},row,['same'],0);
+record(groups,owner,{...row,id:119},['same'],0);
+assert.equal(groups.size,4);
+record(groups,owner,{...row,text:'Какая мирная судьба'},['phrase'],1);
+assert.equal(ordered(groups)[0].rank,1);
+assert.equal(phraseRank('Какая⠀мирная судьба','Какая мирная судьба'),1);
+assert.equal(phraseRank('Какая судьба была мирная','Какая мирная судьба'),0);
+console.log('Scene grouping checks passed');

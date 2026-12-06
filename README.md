@@ -10,3 +10,6 @@ Index: up to 12 chat bodies in worker memory. Enable **Settings → Store index 
 Native search can be restored in Settings → Native search. Re-enable from the same window. No core changes. Tested the search core on synthetic cases; live browser/API compatibility and performance need testing. Source integration is based on ST staging APIs. Older versions lacking the simple chat-list endpoint may do a more expensive initial listing.
 
 Smoke test: search two words appearing only in different messages (no match), then both in a single message (match); test Braille, quoted phrase, current and archived chats, group, different character, reload, refresh, and jump to old messages with chat truncation enabled.
+
+## Scene grouping (0.3.0)
+Identical complete messages at the same index and role under the same character/group are grouped across chat files. The card opens its first location; expand Copies to choose any matching branch. Similar excerpts alone do not cause grouping. Exact normalized phrases rank before broad AND matches. The first 30 grouped results update during search. The 600-result cap now counts groups, and the original raw match total is shown separately. The persistent index schema is unchanged; no reindex is required.

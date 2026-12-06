@@ -18,3 +18,8 @@
 #select_chat_popup .sf-result-meta { text-align:end; font-size:.72em; opacity:.7; margin-top:5px; }
 #select_chat_popup [hidden] { display:none !important; }
 #chat .mes.sf-target .mes_block { outline:1px solid var(--SmartThemeBodyColor); outline-offset:2px; }
+
+#select_chat_popup .sf-scene { flex:none; min-width:0; }
+#select_chat_popup .sf-copies { margin:0 4px 3px; padding:4px 6px; border-bottom:1px solid color-mix(in srgb,var(--SmartThemeBodyColor) 14%,transparent); font-size:.8em; }
+#select_chat_popup .sf-copy-summary { cursor:pointer; opacity:.85; padding:3px 0; }
+#select_chat_popup .sf-copy-link { display:block; width:100%; text-align:start; background:transparent; color:inherit; border:0; font:inherit; padding:6px 3px; overflow-wrap:anywhere; cursor:pointer; }

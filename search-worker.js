@@ -1,5 +1,6 @@
 import { terms, clean, match, snippets, rows, normalize, stem } from './search-core.js';
 import { addWords, possible, valid } from './search-index.js';
+import { record, ordered, phraseRank } from './search-groups.js';
 const memory=new Map(), summaries=new Map(), catalogs=new Map();
 const MAX_CACHE=12, MAX_RESULTS=600, CATALOG_TTL=60000;
 let active, results=[], resultId=0, dbPromise, clearing=Promise.resolve(), storageError='';
@@ -84,15 +85,18 @@ async function catalogFor(m,signal){
 async function search(m,signal){
     await clearing.catch(()=>{});check(signal);storageError='';
     const query=terms(m.query),current=m.current,persist=!!m.account&&m.persist;
-    let total=0,failed=0,scanned=0,reused=0,indexed=0,skipped=0,delivered=0;
+    let total=0,failed=0,scanned=0,reused=0,indexed=0,skipped=0,changed=false,truncated=false;
+    const groups=new Map();
     results=[];resultId=m.id;
     if(!query.length){postMessage({type:'done',id:m.id,total:0,failed:0,scanned:0,stored:0});return}
     if(persist)await loadSummaries(m.account);
     check(signal);
     const listing=await catalogFor(m,signal),catalog=listing.catalog;failed=listing.failed;
     const progress=()=>{
-        const first=results.slice(delivered,Math.min(30,results.length));delivered+=first.length;
-        postMessage({type:'progress',id:m.id,text:'Searching '+scanned+'/'+catalog.length+' chats · '+total+' matches · '+reused+' cached · '+indexed+' indexed',items:first});
+        if(changed){results=ordered(groups);changed=false;
+            postMessage({type:'preview',id:m.id,items:results.slice(0,30)});
+        }
+        postMessage({type:'progress',id:m.id,text:'Searching '+scanned+'/'+catalog.length+' chats · '+groups.size+' scenes / '+total+' matches · '+reused+' cached · '+indexed+' indexed'});
     };
     for(const c of catalog){
         check(signal);const k=keyFor(m.account,c);
@@ -118,14 +122,18 @@ async function search(m,signal){
                 if(i%128===0){await pause();check(signal)}
                 const row=data[i];if(m.role!=='all'&&row.role!==m.role)continue;
                 const text=clean(row.text,m.section);if(!match(text,query,m.morph))continue;
-                total++;if(results.length<MAX_RESULTS)results.push({owner:c,id:row.id,role:row.role,name:row.name,date:row.date,snippets:snippets(text,query,m.morph)});
+                total++;
+                const before=groups.size;
+                const g=record(groups,c,row,snippets(text,query,m.morph),phraseRank(text,m.query),MAX_RESULTS);
+                if(!g||(before===MAX_RESULTS&&groups.size===before&&g.locations.length===1))truncated=true;
+                if(g)changed=true;
             }
         }catch(e){if(signal.aborted)throw e;failed++}
         scanned++;
-        if(delivered<Math.min(30,results.length)||scanned%8===0||scanned===catalog.length)progress();
+        if(changed||scanned%8===0||scanned===catalog.length)progress();
     }
-    check(signal);
-    postMessage({type:'done',id:m.id,total,failed,scanned,stored:results.length,reused,indexed,skipped,storageError:persist?storageError:''});
+    check(signal);progress();results=ordered(groups);
+    postMessage({type:'done',id:m.id,total,failed,scanned,stored:results.length,reused,indexed,skipped,truncated,items:results.slice(0,30),storageError:persist?storageError:''});
 }
 self.onmessage=async({data:m})=>{
     if(m.type==='cancel'){active?.abort();return}

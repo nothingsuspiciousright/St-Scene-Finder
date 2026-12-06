@@ -7,6 +7,7 @@ import { clean, terms, match, normalize } from './search-core.js';
 const ctx=()=>getContext(), NS='solaSceneFinder';
 let worker, input, popup, list, controls, output, status, scope, role, section, morph, persistent, next, settingsBox;
 let seq=0,timer,loaded=0,stored=0,composing=false,opening=false,force=false,searchContext='',lastQuery='';
+let expanded=new Set();
 const cfg=()=>{const s=ctx().extensionSettings;return s[NS]??=({enabled:true,persist:false})};
 const dirtyMemory=new Map();
 function journalKey(){return 'sola-scene-finder-dirty:'+account()}
@@ -51,7 +52,7 @@ function reset(){
 }
 function queue(immediate=false){
     if(!cfg().enabled||!input.value.trim()){reset();return}
-    stop();popup.classList.add('sf-active');output.replaceChildren();loaded=stored=0;
+    stop();popup.classList.add('sf-active');output.replaceChildren();expanded.clear();loaded=stored=0;
     status.textContent='Searching…';const id=seq;
     timer=setTimeout(()=>run(id),immediate?0:380);
 }
@@ -64,12 +65,13 @@ function run(id){
 }
 function onMessage({data:m}){
     if(m.id!==seq)return;
-    if(m.type==='progress'){status.textContent=m.text;if(m.items?.length)append(m.items);return}
+    if(m.type==='progress'){status.textContent=m.text;return}
+    if(m.type==='preview'){renderFirst(m.items||[]);return}
     if(m.type==='error'){status.textContent=m.text;return}
     if(m.type==='cleared'){status.textContent='Local index cleared.';return}
     if(m.type==='done'){
-        stored=m.stored??loaded;
-        status.textContent=m.total+' matches · '+m.scanned+' chats · '+(m.reused||0)+' cached · '+(m.indexed||0)+' indexed'+(m.failed?' · '+m.failed+' read errors':'')+(m.total>stored?' · first '+stored+' shown':'')+(m.storageError?' · Storage warning: '+m.storageError:'');
+        stored=m.stored??loaded;renderFirst(m.items||[]);
+        status.textContent=stored+(m.truncated?'+':'')+' scenes · '+m.total+' matches · '+m.scanned+' chats · '+(m.reused||0)+' cached · '+(m.indexed||0)+' indexed'+(m.failed?' · '+m.failed+' read errors':'')+(m.truncated?' · result limit reached':'')+(m.storageError?' · Storage warning: '+m.storageError:'');
         next.hidden=loaded>=stored;next.disabled=false;
     }
     if(m.type==='page'){append(m.items||[]);next.hidden=loaded>=stored;next.disabled=false}
@@ -83,15 +85,34 @@ function highlighted(parent,text){
     for(const [a,b] of hits){if(a<pos)continue;parent.append(document.createTextNode(text.slice(pos,a)),make('mark','sf-hit',text.slice(a,b)));pos=b}
     parent.append(document.createTextNode(text.slice(pos)));
 }
+function renderFirst(items){
+    const scroll=output.scrollTop;
+    output.replaceChildren();loaded=0;append(items);
+    output.scrollTop=scroll;
+}
 function append(items){
     const frag=document.createDocumentFragment();
     for(const r of items){
+        const card=make('div','sf-scene');
         const b=make('button','sf-result');b.type='button';
         const top=make('div','sf-result-top'),name=make('span','sf-result-title',r.owner.name+' · '+r.owner.file),num=make('span','sf-result-num','#'+r.id);
         top.append(name,num);b.append(top);
         for(const snippet of r.snippets){const p=make('div','sf-snippet');highlighted(p,snippet);b.append(p)}
-        b.append(make('div','sf-result-meta',(r.name||r.role)+' · Open scene ↗'));
-        b.addEventListener('click',()=>jump(r,b));frag.append(b);loaded++;
+        b.append(make('div','sf-result-meta',(r.rank?'Exact phrase · ':'')+(r.name||r.role)+' · Open scene ↗'));
+        b.addEventListener('click',()=>jump(r,b));card.append(b);
+        const locations=r.locations||[r];
+        if(locations.length>1){
+            const id=JSON.stringify([r.owner.group,r.owner.ownerId,r.owner.file,r.id]);
+            const details=make('details','sf-copies');details.open=expanded.has(id);
+            details.addEventListener('toggle',()=>{if(details.open)expanded.add(id);else expanded.delete(id)});
+            details.append(make('summary','sf-copy-summary',locations.length+' copies · Choose chat'));
+            for(const loc of locations){
+                const link=make('button','sf-copy-link',loc.owner.file+' · #'+loc.id+' ↗');link.type='button';
+                link.addEventListener('click',()=>jump(loc,link));details.append(link);
+            }
+            card.append(details);
+        }
+        frag.append(card);loaded++;
     }
     output.append(frag);
 }
